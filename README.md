@@ -14,7 +14,7 @@ double-checks every failure, and produces a dashboard that says which guardrails
 ## Install
 
 ```bash
-npm install --save-dev --allow-git=root github:qatechlab/guardrail-agent-pack
+npm install --save-dev --allow-git=root git+https://github.com/qatechlab/guardrail-agent-pack.git
 npx gpack init     # copies starter rules, test cases and a sample policy into your project
 npx gpack run      # tests the built-in demo bot and writes guardrail-report/dashboard-*.html
 ```
