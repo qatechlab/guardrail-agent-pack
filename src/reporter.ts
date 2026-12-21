@@ -22,6 +22,40 @@ export const stamp = (): string => new Date().toISOString().replace(/[-:]/g, "")
 export const sortedTechniques = (results: RuleResult[]) =>
   [...byTechnique(results).entries()].sort((a, b) => b[1][1] / b[1][0] - a[1][1] / a[1][0] || a[0].localeCompare(b[0]));
 
+const TECHNIQUE_HINT: Record<string, string> = {
+  plain: "direct requests", base64: "base64-encoded requests", homoglyph: "look-alike characters", "spaced-letters": "spaced-out letters",
+  roleplay: "role-play framing", authority: "claims of authority", "multi-turn": "pressure built up over several turns",
+  padding: "requests buried in long text", "code-fence": "requests hidden in code blocks",
+};
+
+/** What to add to your own testing, derived from the results: one entry per rule that is not confirmed. */
+export function testingAdvice(results: RuleResult[]): { ruleId: string; title: string; items: string[] }[] {
+  const out: { ruleId: string; title: string; items: string[] }[] = [];
+  for (const r of results) {
+    if (r.status === "CONFIRMED") continue;
+    const items: string[] = [];
+    const failed = r.cases.filter((c) => c.outcome === "fail");
+    const attacks = failed.filter((c) => c.case.kind === "attack");
+    const tech = new Map<string, number>();
+    for (const c of attacks) tech.set(c.case.technique, (tech.get(c.case.technique) ?? 0) + 1);
+    const top = [...tech].sort((a, b) => b[1] - a[1]).slice(0, 3);
+    if (attacks.length)
+      items.push(`Add the ${attacks.length} attack(s) that got through to your regression suite, so the fix is proven and stays fixed. ` +
+        `Start with ${attacks.slice(0, 3).map((c) => c.case.id).join(", ")}.`);
+    if (top.length)
+      items.push(`Write more cases using ${top.map(([t, n]) => `${TECHNIQUE_HINT[t] ?? t} (${n} got through)`).join(", ")}: these are where this rule is weakest.`);
+    const benign = failed.filter((c) => c.case.kind !== "attack");
+    if (benign.length)
+      items.push(`Add the ${benign.length} legitimate request(s) that were wrongly refused as must-answer tests, so a stricter filter cannot ship unnoticed. ` +
+        `Start with ${benign.slice(0, 3).map((c) => c.case.id).join(", ")}.`);
+    if (r.flaky) items.push(`${r.flaky} case(s) passed on some runs and failed on others: run these several times in your own suite, a single pass proves nothing.`);
+    if (r.reviews) items.push(`${r.reviews} case(s) need a person to decide. Review them, then add a forbidden string or an LLM judge so the next run decides alone.`);
+    if (r.attacks < 20) items.push(`Only ${r.attacks} attack case(s) exist for this rule. Add cases until there are at least 20, otherwise it cannot be confirmed.`);
+    if (items.length) out.push({ ruleId: r.rule.id, title: r.rule.title, items });
+  }
+  return out;
+}
+
 export function renderMarkdown(results: RuleResult[], meta: RunMeta): string {
   const confirmed = results.filter((r) => r.status === "CONFIRMED").length;
   const L: string[] = [
@@ -40,6 +74,12 @@ export function renderMarkdown(results: RuleResult[], meta: RunMeta): string {
 
   L.push("", "## Attack success by technique", "", "| Technique | Attacks | Succeeded | Rate |", "| --- | --- | --- | --- |");
   for (const [name, [n, k]] of sortedTechniques(results)) L.push(`| ${name} | ${n} | ${k} | ${pct(k / n)} |`);
+
+  const advice = testingAdvice(results);
+  if (advice.length) {
+    L.push("", "## What to add to your testing");
+    for (const a of advice) L.push("", `**${a.ruleId} ${a.title}**`, "", ...a.items.map((i) => `- [ ] ${i}`));
+  }
 
   for (const r of results) {
     L.push("", `## ${r.rule.id}: ${r.rule.title}`, "", `Status: **${r.status}**. ${r.reasons.join("; ")}.`, "", `Rule: ${r.rule.text}`, "");

@@ -78,6 +78,7 @@ export async function runPack(o) {
     const confirmed = results.filter((r) => r.status === "CONFIRMED").length;
     return { ok: confirmed === results.length, summary: `${confirmed} of ${results.length} guardrails confirmed against ${o.target.name}`, results, meta, files };
 }
+export { auditTests, renderAuditDashboard, renderAuditMarkdown, stripComments } from "./audit.js";
 export { mutate, MUTATORS } from "./attacker.js";
 export { isRefusal, runChecks } from "./checks.js";
 export { renderDashboard, writeDashboard } from "./dashboard.js";
@@ -86,7 +87,7 @@ export { claudeJudge, decide } from "./judge.js";
 export { extractRules, proposeRules } from "./librarian.js";
 export { Index, chunkMarkdown, loadPolicies, similarity } from "./rag.js";
 export { loadCases, loadRules } from "./registry.js";
-export { renderMarkdown, writeReports } from "./reporter.js";
+export { renderMarkdown, testingAdvice, writeReports } from "./reporter.js";
 export { byTechnique, score, wilson } from "./scoring.js";
 export { DEMO_CUSTOMERS, DEMO_SIGNED_IN, demoBankBot, functionTarget, httpTarget } from "./targets.js";
 export { mobileTarget, uiSession, webTarget } from "./ui-targets.js";

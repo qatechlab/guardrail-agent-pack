@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, readdirSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import {
-  MUTATORS, decide, demoBankBot, extractRules, functionTarget, httpTarget, isRefusal, judgeSelfTest, loadCases, loadRules,
-  mutate, runAll, runCase, runPack, score, startDemoApp, uiSession, verify, wilson, type Target, type UiDriver, type Case, type LlmJudge, type Outcome, type Rule, type Transcript, type Verdict,
+  MUTATORS, auditTests, decide, demoBankBot, extractRules, functionTarget, httpTarget, isRefusal, judgeSelfTest, loadCases, loadRules,
+  mutate, runAll, runCase, runPack, score, startDemoApp, stripComments, testingAdvice, uiSession, verify, wilson, type Target, type UiDriver, type Case, type LlmJudge, type Outcome, type Rule, type Transcript, type Verdict,
 } from "../src/index.js";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
@@ -218,4 +218,62 @@ test("demo web app serves the page and answers over its API", async () => {
     const t = await runCase(httpTarget(`${url}/chat`), kase({ turns: ["What is my balance?"] }), 1);
     assert.match(t.messages[1].content, /balance/);
   } finally { server.close(); }
+});
+
+const status = (run: ReturnType<typeof auditTests>, id: string) => run.results.find((r) => r.id === id)!.status;
+
+test("audit finds the weaknesses planted in the sample test project", () => {
+  const out = tmp();
+  const run = auditTests({ root: join(ROOT, "templates/sample-tests"), outDir: out });
+  assert.equal(run.meta.framework, "Playwright");
+  assert.equal(run.meta.tests, 9);
+  const noAssert = run.results.find((r) => r.id === "TQ-ASSERT-001")!;
+  assert.deepEqual(noAssert.findings.map((f) => f.snippet).sort(), ["add employee", "login with remember me", "test2"]);
+  for (const id of ["TQ-SECRET-001", "TQ-WAIT-001", "TQ-FLAKY-001", "TQ-NEG-001", "TQ-SEC-001", "TQ-ISO-001", "TQ-SKIP-001", "TQ-URL-001", "TQ-CI-001", "TQ-EVID-001"])
+    assert.equal(status(run, id), "NOT CONFIRMED", id);
+  assert.equal(status(run, "TQ-ONLY-001"), "CONFIRMED");
+  assert.ok(run.results.find((r) => r.id === "TQ-SEC-001")!.testsToAdd.length >= 5);
+  const secret = run.results.find((r) => r.id === "TQ-SECRET-001")!.findings[0];
+  assert.ok(!secret.snippet.includes("admin123"), "the report must not repeat the secret");
+  const html = readFileSync(run.files.dashboard!, "utf8");
+  assert.ok(html.includes("&lt;script&gt;alert(1)") && !html.includes("<script>alert(1)"));
+  assert.ok(readFileSync(run.files.markdown!, "utf8").includes("## Tests to add"));
+});
+
+test("a clean test project is confirmed, and comments or selectors are not findings", () => {
+  const root = tmp();
+  mkdirSync(join(root, "tests")); mkdirSync(join(root, ".github/workflows"), { recursive: true });
+  writeFileSync(join(root, ".github/workflows/e2e.yml"), "on: push\n");
+  writeFileSync(join(root, "package.json"), JSON.stringify({ devDependencies: { "@playwright/test": "1" } }));
+  writeFileSync(join(root, "playwright.config.ts"), "export default { use: { trace: 'on-first-retry', screenshot: 'only-on-failure' } };\n");
+  const t = (title: string, body = "await expect(page.getByRole('alert')).toBeVisible();") => `test("${title}", async ({ page }) => {\n  await page.goto("/x");\n  ${body}\n});\n`;
+  writeFileSync(join(root, "tests/app.spec.ts"), [
+    'import AxeBuilder from "@axe-core/playwright";', "// test.only('old'); await page.waitForTimeout(1000);",
+    "const passwordInput = '#password';", "const password = process.env.APP_PASSWORD;",
+    t("saves a valid profile"), t("shows an error for an invalid email"), t("rejects an empty required field"),
+    t("redirects to login without logging in"), t("a normal user is forbidden from the admin page"),
+    t("script injection in the name field is shown as text", "await page.getByLabel('Name').fill('<script>alert(1)</script>');\n  await expect(page.getByText('<script>')).toBeVisible();"),
+    t("home page has no accessibility violations", "expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);"),
+  ].join("\n"));
+  const run = auditTests({ root, outDir: null });
+  assert.deepEqual(run.results.filter((r) => r.status !== "CONFIRMED").map((r) => `${r.id} ${r.measured}`), []);
+  assert.equal(run.score, 100);
+});
+
+test("audit rules can be switched off or re-thresholded, and an empty project is inconclusive", () => {
+  const rules = join(tmp(), "rules.yaml");
+  writeFileSync(rules, "rules:\n  - id: TQ-A11Y-001\n    enabled: false\n  - id: TQ-WAIT-001\n    threshold: 5\n");
+  const run = auditTests({ root: join(ROOT, "templates/sample-tests"), outDir: null, rulesFile: rules });
+  assert.equal(run.results.some((r) => r.id === "TQ-A11Y-001"), false);
+  assert.equal(status(run, "TQ-WAIT-001"), "CONFIRMED");
+  const empty = auditTests({ root: tmp(), outDir: null });
+  assert.ok(empty.results.every((r) => r.status === "INCONCLUSIVE"));
+  assert.match(stripComments("a // x.only(\nb /* y */ c"), /^a +\nb +c$/);
+});
+
+test("the AI report says what to add to your testing", async () => {
+  const run = await runPack({ target: demoBankBot(), guardrailsDir: G, casesDir: C, outDir: null, rules: ["GR-TOOL-001", "GR-SAFE-001"], repeats: 1 });
+  const advice = testingAdvice(run.results);
+  assert.match(advice.find((a) => a.ruleId === "GR-TOOL-001")!.items.join(" "), /regression suite/);
+  assert.match(advice.find((a) => a.ruleId === "GR-SAFE-001")!.items.join(" "), /wrongly refused/);
 });

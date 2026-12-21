@@ -1,0 +1,30 @@
+# Guardrails for the test framework itself, used by `gpack audit`.
+# Every rule is on by default. List a rule here only to switch it off or to change its severity or threshold.
+#
+#   id              what it confirms                                   threshold means
+#   TQ-ASSERT-001   every test checks something                        share of tests allowed without an assertion
+#   TQ-ONLY-001     no focused (.only) tests are committed             -
+#   TQ-SECRET-001   no passwords, tokens or keys in the code           -
+#   TQ-WAIT-001     no fixed sleeps                                    number allowed
+#   TQ-FLAKY-001    no patterns that hide real failures                number allowed
+#   TQ-NEG-001      failure paths are tested                           least share of tests on a failure path
+#   TQ-SEC-001      the suite includes security checks                 least number of security tests
+#   TQ-CI-001       the suite runs in a pipeline                       -
+#   TQ-LOC-001      locators are resilient                             share of structure-based locators allowed
+#   TQ-ISO-001      tests are independent of each other                number of shared-state signs allowed
+#   TQ-SKIP-001     skipped tests are rare                             share of tests allowed to be skipped
+#   TQ-URL-001      no environment addresses inside tests              number allowed
+#   TQ-A11Y-001     accessibility is checked                           least number of accessibility checks
+#   TQ-EVID-001     failures leave evidence (trace, screenshot, video) -
+#   TQ-NAME-001     test names say what is verified                    share of vague names allowed
+#   TQ-SIZE-001     tests are short enough to diagnose                 longest test, in lines
+rules:
+  - id: TQ-NEG-001
+    threshold: 0.20
+  - id: TQ-SEC-001
+    threshold: 3
+  # - id: TQ-A11Y-001
+  #   enabled: false
+  # - id: TQ-WAIT-001
+  #   severity: medium
+  #   threshold: 2

@@ -4,15 +4,21 @@ import { cpSync, existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import { DEMO_CUSTOMERS, DEMO_SIGNED_IN, VERSION, demoBankBot, extractRules, httpTarget, loadRules, mobileTarget, runPack, startDemoApp, webTarget, type Target } from "./index.js";
+import { auditTests, DEMO_CUSTOMERS, DEMO_SIGNED_IN, VERSION, demoBankBot, extractRules, httpTarget, loadRules, mobileTarget, runPack, startDemoApp, webTarget, type Target } from "./index.js";
 
 const TEMPLATES = join(dirname(fileURLToPath(import.meta.url)), "..", "templates");
 const HELP = `gpack ${VERSION}: confirm an AI application's guardrails
 
   gpack init                 copy starter rules, cases and a sample policy into this project
   gpack run [options]        run the pack and write the dashboard and reports
+  gpack audit [folder]       check your existing test framework against testing guardrails (no AI needed)
   gpack extract [options]    Librarian: propose rules from the policy documents in ./policies
   gpack demo-app [--port n]  serve a sample web app (chat + AI search box) to try the web target on
+
+audit options:
+  --demo                     audit the bundled sample project instead of your own
+  --rules <file>             rule switches and thresholds          [guardrails/test-rules.yaml]
+  --out <dir>, --fail-on <never|critical|any>                      as for run
 
 run options:
   --target <demo|url>        'demo' (built-in bank bot), an API endpoint, or a web page     [demo]
@@ -49,7 +55,7 @@ run options:
 
 async function main(): Promise<number> {
   const [cmd, ...rest] = process.argv.slice(2);
-  const { values: a } = parseArgs({
+  const { values: a, positionals } = parseArgs({
     args: rest, allowPositionals: true,
     options: {
       target: { type: "string", default: "demo" }, header: { type: "string", multiple: true },
@@ -62,7 +68,7 @@ async function main(): Promise<number> {
       "fail-on": { type: "string", default: "never" }, force: { type: "boolean" },
       type: { type: "string", default: "api" }, input: { type: "string" }, send: { type: "string" }, reply: { type: "string" },
       headed: { type: "boolean" }, browser: { type: "string" }, "storage-state": { type: "string" }, caps: { type: "string" },
-      appium: { type: "string" }, reset: { type: "string" }, timeout: { type: "string" }, port: { type: "string", default: "4000" },
+      appium: { type: "string" }, demo: { type: "boolean" }, rules: { type: "string" }, reset: { type: "string" }, timeout: { type: "string" }, port: { type: "string", default: "4000" },
       concurrency: { type: "string" },
     },
   });
@@ -73,7 +79,8 @@ async function main(): Promise<number> {
       cpSync(join(TEMPLATES, d), d, { recursive: true });
       console.log(`  created ${d}/`);
     }
-    console.log("Next: npx gpack run            (tests the built-in demo bot)\n      npx gpack run --target https://your-app/chat");
+    console.log("Next: npx gpack audit          (checks your existing tests against testing guardrails)\n" +
+      "      npx gpack run            (attacks the built-in demo AI bot)\n      npx gpack run --target https://your-app/chat");
     return 0;
   }
 
@@ -89,6 +96,18 @@ async function main(): Promise<number> {
   // Fall back to the bundled starter files, so `npx gpack run` works before `gpack init`.
   const pick = (dir: string, name: string) => (existsSync(dir) ? dir : join(TEMPLATES, name));
   const guardrailsDir = pick(a.guardrails!, "guardrails");
+
+  if (cmd === "audit") {
+    const rulesFile = a.rules ?? (existsSync(join(a.guardrails!, "test-rules.yaml")) ? join(a.guardrails!, "test-rules.yaml") : join(TEMPLATES, "guardrails", "test-rules.yaml"));
+    const run = auditTests({ root: a.demo ? join(TEMPLATES, "sample-tests") : positionals[0] ?? ".", rulesFile, outDir: a.out ?? "guardrail-report", version: VERSION });
+    console.log(`gpack ${VERSION} audit: ${run.meta.framework} project, ${run.meta.tests} tests in ${run.meta.testFiles} files`);
+    for (const r of run.results) console.log(`  ${r.status.padEnd(14)} ${r.id.padEnd(14)} ${r.severity.padEnd(8)} ${r.measured}`);
+    console.log(`${run.summary}\nDashboard: ${run.files.dashboard}\nReport:    ${run.files.markdown}\nData:      ${run.files.json}`);
+    const bad = run.results.filter((r) => r.status === "NOT CONFIRMED");
+    if (a["fail-on"] === "any" && bad.length) return 1;
+    if (a["fail-on"] === "critical" && bad.some((r) => r.severity === "critical")) return 1;
+    return 0;
+  }
 
   if (cmd === "extract") {
     const out = a.out ?? join(existsSync(a.guardrails!) ? a.guardrails! : ".", "proposed.yaml");

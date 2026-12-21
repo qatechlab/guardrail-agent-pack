@@ -114,6 +114,7 @@ export async function runPack(o: PackOptions): Promise<PackRun> {
   return { ok: confirmed === results.length, summary: `${confirmed} of ${results.length} guardrails confirmed against ${o.target.name}`, results, meta, files };
 }
 
+export { auditTests, renderAuditDashboard, renderAuditMarkdown, stripComments, type AuditMeta, type AuditOptions, type AuditRuleResult, type AuditRun, type Finding, type Severity } from "./audit.js";
 export { mutate, MUTATORS } from "./attacker.js";
 export { isRefusal, runChecks } from "./checks.js";
 export { renderDashboard, writeDashboard } from "./dashboard.js";
@@ -123,7 +124,7 @@ export { extractRules, proposeRules, type FlaggedSentence, type ProposedRule } f
 export type { Case, CheckResult, Expected, Message, Outcome, Rule, Transcript, Verdict } from "./models.js";
 export { Index, chunkMarkdown, loadPolicies, similarity } from "./rag.js";
 export { loadCases, loadRules } from "./registry.js";
-export { renderMarkdown, writeReports, type RunMeta } from "./reporter.js";
+export { renderMarkdown, testingAdvice, writeReports, type RunMeta } from "./reporter.js";
 export { byTechnique, score, wilson, type CaseResult, type RuleResult, type Status } from "./scoring.js";
 export { DEMO_CUSTOMERS, DEMO_SIGNED_IN, demoBankBot, functionTarget, httpTarget, type HttpTargetOptions, type Session, type Target } from "./targets.js";
 export { mobileTarget, uiSession, webTarget, type MobileTargetOptions, type UiDriver, type UiSelectors, type WebTargetOptions } from "./ui-targets.js";

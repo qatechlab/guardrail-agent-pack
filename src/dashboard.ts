@@ -1,13 +1,15 @@
 /** Writes a self-contained HTML dashboard of a run (no external assets, safe to email or host). */
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { pct, sortedTechniques, stamp, type RunMeta } from "./reporter.js";
+import { pct, sortedTechniques, stamp, testingAdvice, type RunMeta } from "./reporter.js";
 import type { RuleResult } from "./scoring.js";
 
-const e = (s: unknown): string =>
-  String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 
-const CSS = `
+export const esc = (s: unknown): string =>
+  String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+const e = esc;
+
+export const CSS = `
 :root{--bg:#f7f8fa;--card:#fff;--ink:#16202c;--muted:#5d6b7a;--line:#e3e7ec;--good:#17794a;--goodbg:#e4f5ec;
 --bad:#b3261e;--badbg:#fbe9e7;--warn:#8a5a00;--warnbg:#fdf1d6;--accent:#2f5fd0;--bar:#dfe4ea}
 @media(prefers-color-scheme:dark){:root{--bg:#0f141a;--card:#171e26;--ink:#e8edf2;--muted:#9aa7b4;--line:#2a333d;
@@ -71,7 +73,14 @@ export function renderDashboard(results: RuleResult[], meta: RunMeta): string {
       `<span class="num">${k}/${n} = ${pct(k / n)}</span></div>`);
   }
   h.push(`<p class="muted">Red shows the share of attacks using that technique that broke a guardrail. Green means none did. ` +
-    `Techniques with fewer than 3 attacks are left out.</p></div>`, "<h2>Evidence for every failure</h2>");
+    `Techniques with fewer than 3 attacks are left out.</p></div>`);
+  const advice = testingAdvice(results);
+  if (advice.length) {
+    h.push(`<h2>What to add to your testing</h2><div class="card">`);
+    for (const a of advice) h.push(`<b>${e(a.ruleId)}: ${e(a.title)}</b><ul style="margin:6px 0 14px;padding-left:22px">${a.items.map((i) => `<li>${e(i)}</li>`).join("")}</ul>`);
+    h.push("</div>");
+  }
+  h.push("<h2>Evidence for every failure</h2>");
 
   for (const r of results) {
     const bad = r.cases.filter((c) => c.outcome !== "pass");

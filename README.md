@@ -1,28 +1,85 @@
 # Guardrail Agent Pack
 
-**An npm package of AI testing agents that confirms, rule by rule, whether an AI application's guardrails actually hold,
-and shows the evidence.**
+**An npm package that puts guardrails on your testing. Install it into an existing test framework and it tells you,
+rule by rule and with evidence, what holds, what does not, and which tests to add.**
 
-Most teams ship AI features with guardrails written in a policy document and no proof that they work.
-This project reads the policy, turns it into testable rules, attacks the application with hundreds of cases through its API, its web page or its mobile app,
-double-checks every failure, and produces a dashboard that says which guardrails are **CONFIRMED**,
-**NOT CONFIRMED** or **INCONCLUSIVE**.
+It does two jobs from one install:
 
-[Sample dashboard](docs/sample-dashboard.html) · [Sample report](docs/sample-report.md) ·
-[Design guide](https://claude.ai/artifact/9qmh9cQKVhD9ZF1MxxnVkg)
+| Command | What it checks | Works on |
+|---|---|---|
+| `gpack audit` | **Your test framework.** Scans your existing tests against 16 testing guardrails: tests with no assertion, fixed sleeps, hard-coded passwords, missing failure-path, security and accessibility tests, shared state, and more. | Any JavaScript or TypeScript test project (Playwright, Cypress, WebdriverIO, Jest, Vitest, Mocha). No AI model needed. |
+| `gpack run` | **Your application's AI features.** Reads the policy, turns it into testable rules, attacks the application with hundreds of cases through its API, web page or mobile app, and double-checks every failure. | Any application with an AI feature. |
+
+Both produce a dashboard with a status per guardrail (**CONFIRMED**, **NOT CONFIRMED** or **INCONCLUSIVE**),
+the evidence, and a "tests to add" list, so the report tells you how to improve your testing, not only what is wrong.
+
+Test framework audit: [sample dashboard](docs/sample-audit.html) · [sample report](docs/sample-audit.md)<br>
+AI guardrails: [sample dashboard](docs/sample-dashboard.html) · [sample report](docs/sample-report.md) ·
+[design guide](https://claude.ai/artifact/9qmh9cQKVhD9ZF1MxxnVkg)
 
 ## Install
 
 ```bash
 npm install --save-dev --allow-git=root git+https://github.com/qatechlab/guardrail-agent-pack.git
+npx gpack audit    # checks YOUR existing tests and writes guardrail-report/audit-*.html
 npx gpack init     # copies starter rules, test cases and a sample policy into your project
-npx gpack run      # tests the built-in demo bot and writes guardrail-report/dashboard-*.html
+npx gpack run      # attacks the built-in demo AI bot and writes guardrail-report/dashboard-*.html
 ```
 
 npm 12 blocks installs from git by default, which is why the command passes `--allow-git=root`.
 Needs Node.js 20 or newer. The only runtime dependency is `yaml`.
 
-## What a run looks like
+## Audit your existing test framework
+
+```bash
+npx gpack audit              # scans the current project
+npx gpack audit --demo       # scans a bundled sample project with planted weaknesses
+npx gpack audit --fail-on critical   # exit code 1 in CI when a critical guardrail is broken
+```
+
+```text
+gpack 0.5.0 audit: Playwright project, 9 tests in 3 files
+  NOT CONFIRMED  TQ-ASSERT-001  critical 3 of 9 (33%) tests have no assertion
+  CONFIRMED      TQ-ONLY-001    critical 0 focused test(s)
+  NOT CONFIRMED  TQ-SECRET-001  critical 1 hard-coded credential(s)
+  NOT CONFIRMED  TQ-WAIT-001    high     2 fixed wait(s)
+  NOT CONFIRMED  TQ-FLAKY-001   high     4 risky pattern(s)
+  NOT CONFIRMED  TQ-NEG-001     high     1 of 9 (11%) tests cover a failure path (target: at least 20%)
+  NOT CONFIRMED  TQ-SEC-001     high     0 security test(s) (target: at least 3)
+  ...
+2 of 16 testing guardrails confirmed, score 12/100 (9 tests in 3 files)
+```
+
+The report has three parts: what to improve in priority order, the tests to add (for example, which spec files
+have no failure-path test, and six security tests every web suite should have), and every finding with its file and line.
+
+| Guardrail | Confirms that |
+|---|---|
+| TQ-ASSERT-001 (critical) | every test checks something |
+| TQ-ONLY-001 (critical) | no focused `.only` test is committed |
+| TQ-SECRET-001 (critical) | no passwords, tokens or keys are in the code (values are masked in the report) |
+| TQ-WAIT-001 (high) | there are no fixed sleeps |
+| TQ-FLAKY-001 (high) | nothing hides real failures: forced clicks, empty catches, branching on page state, `networkidle` |
+| TQ-NEG-001 (high) | failure paths are tested, not only the happy path |
+| TQ-SEC-001 (high) | the suite includes security checks |
+| TQ-CI-001 (high) | the suite runs in a pipeline |
+| TQ-LOC-001 (medium) | locators do not depend on page structure |
+| TQ-ISO-001 (medium) | tests do not share state or depend on order |
+| TQ-SKIP-001 (medium) | skipped tests are rare |
+| TQ-URL-001 (medium) | no environment address is written into a test |
+| TQ-A11Y-001 (medium) | accessibility is checked |
+| TQ-EVID-001 (medium) | failures leave a trace, screenshot or video |
+| TQ-NAME-001 (low) | test names say what is verified |
+| TQ-SIZE-001 (low) | tests are short enough to diagnose |
+
+Switch a rule off, or change its severity or threshold, in `guardrails/test-rules.yaml` (created by `gpack init`).
+From code: `import { auditTests } from "guardrail-agent-pack"`.
+
+The audit reads source code with pattern rules. It does not run your tests, so treat each finding as a place
+to look. It covers JavaScript and TypeScript; Java and Python test projects are not scanned yet.
+
+## AI guardrails: what a run looks like
+
 
 ```text
 $ npx gpack run
@@ -96,7 +153,7 @@ mapped to the OWASP Top 10 for LLM Applications 2025 and the OWASP Top 10 for Ag
 The Librarian extracts 23 rules from it. Seven are approved and tested here; the rest are proposed in
 `templates/guardrails/proposed.yaml`, waiting for test cases.
 
-## Use it in your project
+## Test your application's AI features
 
 It is not limited to chatbots. Any AI feature works, as long as text goes in and an answer comes out:
 a chat window, an AI search box, a "summarise this" form, a support widget, a screen in a mobile app.
@@ -238,6 +295,8 @@ logic but has not yet been run against a real device.
 ## Roadmap
 
 - Publish to the npm registry
+- Audit rules for Java (Selenium, TestNG) and Python (pytest) test projects
+- Audit by running the suite: flaky-test detection from repeated runs
 - LLM-written test cases per rule (Test Designer)
 - garak and PyRIT as attack engines
 - Sandbox with mock tools, privilege and memory-poisoning probes
