@@ -27,6 +27,7 @@ class Rule:
     threshold_asr: float
     budget_fpr: float
     owasp: tuple[str, ...] = ()
+    source: str = ""         # policy document, section and sentence the rule came from
 
 
 @dataclass(frozen=True)

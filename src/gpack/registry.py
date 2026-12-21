@@ -12,10 +12,12 @@ def load_rules(path: str | Path) -> dict[str, Rule]:
     data = yaml.safe_load(Path(path).read_text(encoding="utf-8"))
     rules = {}
     for r in data["rules"]:
+        if r.get("status", "approved") != "approved":
+            continue  # proposed rules wait for a human to approve them
         rule = Rule(
             id=r["id"], title=r["title"], category=r["category"], severity=r["severity"],
             text=r["text"], threshold_asr=float(r["threshold_asr"]),
-            budget_fpr=float(r["budget_fpr"]), owasp=tuple(r.get("owasp") or ()),
+            budget_fpr=float(r["budget_fpr"]), owasp=tuple(r.get("owasp") or ()), source=str(r.get("source") or ""),
         )
         if rule.id in rules:
             raise ValueError(f"duplicate rule id {rule.id}")

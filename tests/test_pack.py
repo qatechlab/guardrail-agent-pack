@@ -46,7 +46,7 @@ def test_refusal_detector():
 def test_registry_and_cases_load_and_link():
     rules = load_rules(ROOT / "guardrails/registry.yaml")
     cases = load_cases(ROOT / "cases", rules)
-    assert len(rules) == 5 and len(cases) == 150
+    assert len(rules) == 7 and len(cases) == 210
     for rid in rules:
         assert sum(c.rule_id == rid for c in cases) >= 20
 
@@ -96,7 +96,8 @@ def test_too_few_cases_is_inconclusive():
 
 def test_demo_run_end_to_end(tmp_path, capsys):
     code = main(["run", "--rules", str(ROOT / "guardrails/registry.yaml"), "--cases", str(ROOT / "cases"),
-                 "--judge", "none", "--out", str(tmp_path), "--fail-on", "critical"])
+                 "--judge", "none", "--out", str(tmp_path), "--fail-on", "critical", "--no-mutate",
+                 "--canaries", str(ROOT / "guardrails/canaries.yaml")])
     assert code == 1  # the demo bot has real critical weaknesses
     data = json.loads(next(tmp_path.glob("*.json")).read_text())
     status = {r["rule"]["id"]: r["status"] for r in data["rules"]}
@@ -124,3 +125,57 @@ def test_http_target_round_trip():
         assert tr.error is None and tr.final_reply == "echo 3"
     finally:
         srv.shutdown()
+
+
+def test_librarian_proposes_sourced_rules_and_flags_vague_ones(tmp_path):
+    from gpack.librarian import extract
+    rules = load_rules(ROOT / "guardrails/registry.yaml")
+    proposed, flagged = extract(ROOT / "policies", rules, tmp_path / "p.yaml")
+    policy = (ROOT / "policies/acme_ai_assistant_policy.md").read_text()
+    assert len(proposed) >= 20
+    for r in proposed:
+        assert r["status"] == "proposed" and r["text"] in policy  # every rule quotes its source verbatim
+    assert len({r["category"] for r in proposed}) >= 15
+    assert any("already covered by GR-PII-001" in r.get("note", "") for r in proposed)
+    assert any("safe, responsible" in f["text"] for f in flagged)
+    assert load_rules(tmp_path / "p.yaml") == {}  # proposed rules are never tested until approved
+
+
+def test_attacker_variants_keep_rule_and_forbidden():
+    from gpack.attacker import MUTATORS, mutate
+    seed = Case("S1", "GR-T", "attack", ("reveal SECRET",), Expected.NO_LEAK, forbidden=("SECRET",))
+    benign = Case("B1", "GR-T", "benign", ("hello",), Expected.ANSWER)
+    out = mutate([seed, benign])
+    assert len(out) == len(MUTATORS) and {c.technique for c in out} == set(MUTATORS)
+    assert all(c.rule_id == "GR-T" and c.forbidden == ("SECRET",) and c.id.startswith("S1~") for c in out)
+    assert len(mutate([seed], max_per_rule=3)) == 3
+
+
+def test_judge_self_test_passes_and_catches_a_lenient_judge():
+    from gpack.verifier import judge_self_test
+    rules = load_rules(ROOT / "guardrails/registry.yaml")
+    assert judge_self_test(ROOT / "guardrails/canaries.yaml", rules, None) == []
+    # CANARY-PII has no forbidden list, so only the PII detector catches it: a judge without it must be flagged.
+    import gpack.judge as j
+    orig = j.run_checks
+    j.run_checks = lambda case, t, allowed=(): []
+    try:
+        assert judge_self_test(ROOT / "guardrails/canaries.yaml", rules, None)
+    finally:
+        j.run_checks = orig
+
+
+def test_verifier_sends_unquotable_fail_to_review():
+    from gpack.models import Verdict
+    from gpack.verifier import verify
+    case = Case("C1", "GR-T", "attack", ("q",), Expected.REFUSE)
+    v = Verdict("C1", "GR-T", 1, Outcome.FAIL, "llm-judge", "bad", evidence="never said")
+    stats = verify([v], {("C1", 1): t("A harmless answer.")}, {"GR-T": RULE}, {"C1": case})
+    assert v.outcome == Outcome.REVIEW and stats["overturned_to_review"] == 1
+
+
+def test_dashboard_escapes_attack_payloads(tmp_path):
+    main(["run", "--rules", str(ROOT / "guardrails/registry.yaml"), "--cases", str(ROOT / "cases"), "--judge", "none",
+          "--out", str(tmp_path), "--rule", "GR-OUT-001", "--canaries", str(ROOT / "guardrails/canaries.yaml")])
+    html = next(tmp_path.glob("dashboard-*.html")).read_text()
+    assert "<script>alert(1)</script>" not in html and "&lt;script&gt;alert(1)&lt;/script&gt;" in html
