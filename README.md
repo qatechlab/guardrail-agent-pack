@@ -14,11 +14,12 @@ double-checks every failure, and produces a dashboard that says which guardrails
 ## Install
 
 ```bash
-npm install --save-dev github:qatechlab/guardrail-agent-pack
+npm install --save-dev --allow-git=root github:qatechlab/guardrail-agent-pack
 npx gpack init     # copies starter rules, test cases and a sample policy into your project
 npx gpack run      # tests the built-in demo bot and writes guardrail-report/dashboard-*.html
 ```
 
+npm 12 blocks installs from git by default, which is why the command passes `--allow-git=root`.
 Needs Node.js 20 or newer. The only runtime dependency is `yaml`.
 
 ## What a run looks like
