@@ -72,6 +72,17 @@ have no failure-path test, and six security tests every web suite should have), 
 | TQ-NAME-001 (low) | test names say what is verified |
 | TQ-SIZE-001 (low) | tests are short enough to diagnose |
 
+### PDF report
+
+```bash
+npx gpack audit --pdf      # also writes guardrail-report/audit-*.pdf
+npx gpack run --pdf        # also writes guardrail-report/dashboard-*.pdf
+```
+
+`--pdf` uses Playwright's Chromium, which a Playwright project already has. Without Playwright, open the
+HTML report and press the **Save as PDF** button at the top: it opens every section and prints the page.
+From code: `await htmlToPdf(run.files.dashboard)`.
+
 Switch a rule off, or change its severity or threshold, in `guardrails/test-rules.yaml` (created by `gpack init`).
 From code: `import { auditTests } from "guardrail-agent-pack"`.
 

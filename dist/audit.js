@@ -9,7 +9,7 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { basename, join, relative, sep } from "node:path";
 import { parse } from "yaml";
-import { CSS, esc as e } from "./dashboard.js";
+import { CSS, PDF_BUTTON, esc as e } from "./dashboard.js";
 import { stamp } from "./reporter.js";
 const SKIP_DIRS = new Set(["node_modules", ".git", "dist", "build", "out", "coverage", "playwright-report", "test-results",
     "allure-results", "allure-report", "guardrail-report", ".next", ".cache", "vendor", "blob-report"]);
@@ -415,7 +415,7 @@ export function auditTests(o = {}) {
     const score = total ? Math.round((decided.filter((r) => r.status === "CONFIRMED").reduce((a, r) => a + W[r.severity], 0) / total) * 100) : 0;
     const confirmed = results.filter((r) => r.status === "CONFIRMED").length;
     const meta = {
-        root, started: new Date().toISOString().slice(0, 16).replace("T", " "), version: o.version ?? "", framework: ctx.framework,
+        root: o.label ?? root, started: new Date().toISOString().slice(0, 16).replace("T", " "), version: o.version ?? "", framework: ctx.framework,
         testFiles: testFiles.length, supportFiles: files.length - testFiles.length, tests: tests.length,
     };
     const run = {
@@ -476,7 +476,7 @@ export function renderAuditDashboard(run) {
     const h = [
         `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">` +
             `<title>Test framework guardrail report</title><style>${CSS}.todo{margin:6px 0;padding-left:22px}.todo li{margin:4px 0}.where{font-size:12px;color:var(--muted)}</style></head><body><main>`,
-        "<h1>Test framework guardrail report</h1>",
+        PDF_BUTTON, "<h1>Test framework guardrail report</h1>",
         `<p class="sub">Project <b>${e(m.root)}</b> · ${e(m.framework)} · ${e(m.started)} UTC · code scan only, the tests were not run</p>`,
         `<div class="tiles">`,
         `<div class="tile"><b>${run.score} / 100</b><span>score, weighted by severity</span></div>`,

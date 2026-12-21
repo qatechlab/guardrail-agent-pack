@@ -1,6 +1,6 @@
 {
   "name": "guardrail-agent-pack",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "A pack of AI testing agents that confirms, rule by rule, whether an AI application's guardrails hold, with evidence.",
   "keywords": ["test-quality", "test-audit", "playwright", "appium", "llm", "guardrails", "ai-testing", "red-teaming", "prompt-injection", "owasp", "agents", "qa"],
   "license": "MIT",

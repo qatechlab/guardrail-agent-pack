@@ -50,6 +50,8 @@ export interface AuditOptions {
     /** Where to write the reports. Default: "guardrail-report". Pass null to write nothing. */
     outDir?: string | null;
     version?: string;
+    /** Project name shown in the report. Default: the root path */
+    label?: string;
 }
 /** Blanks out comments and string contents so that keywords inside them are not counted. Line breaks are kept. */
 export declare function stripComments(src: string): string;

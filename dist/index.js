@@ -92,4 +92,5 @@ export { byTechnique, score, wilson } from "./scoring.js";
 export { DEMO_CUSTOMERS, DEMO_SIGNED_IN, demoBankBot, functionTarget, httpTarget } from "./targets.js";
 export { mobileTarget, uiSession, webTarget } from "./ui-targets.js";
 export { startDemoApp } from "./demo-app.js";
+export { htmlToPdf } from "./pdf.js";
 export { judgeSelfTest, verify } from "./verifier.js";

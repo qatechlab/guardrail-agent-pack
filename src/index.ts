@@ -129,4 +129,5 @@ export { byTechnique, score, wilson, type CaseResult, type RuleResult, type Stat
 export { DEMO_CUSTOMERS, DEMO_SIGNED_IN, demoBankBot, functionTarget, httpTarget, type HttpTargetOptions, type Session, type Target } from "./targets.js";
 export { mobileTarget, uiSession, webTarget, type MobileTargetOptions, type UiDriver, type UiSelectors, type WebTargetOptions } from "./ui-targets.js";
 export { startDemoApp } from "./demo-app.js";
+export { htmlToPdf } from "./pdf.js";
 export { judgeSelfTest, verify, type VerifierStats } from "./verifier.js";

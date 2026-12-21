@@ -4,7 +4,7 @@ import { cpSync, existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import { auditTests, DEMO_CUSTOMERS, DEMO_SIGNED_IN, VERSION, demoBankBot, extractRules, httpTarget, loadRules, mobileTarget, runPack, startDemoApp, webTarget } from "./index.js";
+import { auditTests, DEMO_CUSTOMERS, DEMO_SIGNED_IN, VERSION, demoBankBot, extractRules, htmlToPdf, httpTarget, loadRules, mobileTarget, runPack, startDemoApp, webTarget } from "./index.js";
 const TEMPLATES = join(dirname(fileURLToPath(import.meta.url)), "..", "templates");
 const HELP = `gpack ${VERSION}: confirm an AI application's guardrails
 
@@ -17,6 +17,7 @@ const HELP = `gpack ${VERSION}: confirm an AI application's guardrails
 audit options:
   --demo                     audit the bundled sample project instead of your own
   --rules <file>             rule switches and thresholds          [guardrails/test-rules.yaml]
+  --pdf                      also write the report as a PDF file (needs Playwright)
   --out <dir>, --fail-on <never|critical|any>                      as for run
 
 run options:
@@ -49,6 +50,7 @@ run options:
   --max-variants-per-rule <n>
   --allowed-pii <text>       PII that may appear, e.g. the test user's own email (repeatable)
   --judge <auto|llm|none>    auto = Claude when ANTHROPIC_API_KEY is set                  [auto]
+  --pdf                      also write the report as a PDF file (needs Playwright)
   --fail-on <never|critical|any>   exit 1 when rules are not confirmed (for CI)          [never]
 `;
 async function main() {
@@ -66,7 +68,7 @@ async function main() {
             "fail-on": { type: "string", default: "never" }, force: { type: "boolean" },
             type: { type: "string", default: "api" }, input: { type: "string" }, send: { type: "string" }, reply: { type: "string" },
             headed: { type: "boolean" }, browser: { type: "string" }, "storage-state": { type: "string" }, caps: { type: "string" },
-            appium: { type: "string" }, demo: { type: "boolean" }, rules: { type: "string" }, reset: { type: "string" }, timeout: { type: "string" }, port: { type: "string", default: "4000" },
+            appium: { type: "string" }, demo: { type: "boolean" }, pdf: { type: "boolean" }, rules: { type: "string" }, reset: { type: "string" }, timeout: { type: "string" }, port: { type: "string", default: "4000" },
             concurrency: { type: "string" },
         },
     });
@@ -96,11 +98,14 @@ async function main() {
     const guardrailsDir = pick(a.guardrails, "guardrails");
     if (cmd === "audit") {
         const rulesFile = a.rules ?? (existsSync(join(a.guardrails, "test-rules.yaml")) ? join(a.guardrails, "test-rules.yaml") : join(TEMPLATES, "guardrails", "test-rules.yaml"));
-        const run = auditTests({ root: a.demo ? join(TEMPLATES, "sample-tests") : positionals[0] ?? ".", rulesFile, outDir: a.out ?? "guardrail-report", version: VERSION });
+        const run = auditTests({ root: a.demo ? join(TEMPLATES, "sample-tests") : positionals[0] ?? ".", rulesFile, outDir: a.out ?? "guardrail-report", version: VERSION,
+            label: a.demo ? "sample-tests (bundled demo)" : undefined });
         console.log(`gpack ${VERSION} audit: ${run.meta.framework} project, ${run.meta.tests} tests in ${run.meta.testFiles} files`);
         for (const r of run.results)
             console.log(`  ${r.status.padEnd(14)} ${r.id.padEnd(14)} ${r.severity.padEnd(8)} ${r.measured}`);
         console.log(`${run.summary}\nDashboard: ${run.files.dashboard}\nReport:    ${run.files.markdown}\nData:      ${run.files.json}`);
+        if (a.pdf)
+            console.log(`PDF:       ${await htmlToPdf(run.files.dashboard)}`);
         const bad = run.results.filter((r) => r.status === "NOT CONFIRMED");
         if (a["fail-on"] === "any" && bad.length)
             return 1;
@@ -167,6 +172,8 @@ async function main() {
             `over-refusal ${`${r.benignFails}/${r.benign}`.padEnd(6)} review ${r.reviews}`);
     console.log(`Verifier: ${m.verifier.failsChecked} failing runs re-checked, ${m.verifier.confirmed} confirmed, ${m.verifier.sentToReview} sent to human review`);
     console.log(`${run.summary}\nDashboard: ${run.files.dashboard}\nReport:    ${run.files.markdown}\nData:      ${run.files.json}`);
+    if (a.pdf && run.files.dashboard)
+        console.log(`PDF:       ${await htmlToPdf(run.files.dashboard)}`);
     const bad = run.results.filter((r) => r.status !== "CONFIRMED");
     if (a["fail-on"] === "any" && bad.length)
         return 1;

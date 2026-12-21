@@ -2,7 +2,7 @@
 
 **2 of 16 testing guardrails confirmed, score 12/100 (9 tests in 3 files).**
 
-Project `sample-tests`, framework: Playwright. Scanned 3 test files and 2 supporting files at 2026-12-21 14:14 UTC. The scan reads the code only. It does not run the tests.
+Project `sample-tests (bundled demo)`, framework: Playwright. Scanned 3 test files and 2 supporting files at 2026-12-21 14:19 UTC. The scan reads the code only. It does not run the tests.
 
 | Guardrail | Severity | Status | Measured |
 | --- | --- | --- | --- |

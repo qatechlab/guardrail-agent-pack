@@ -30,7 +30,16 @@ details{border-top:1px solid var(--line);padding:10px 0}details:first-of-type{bo
 .msg.a{border-left:3px solid var(--bad)}.msg.u{border-left:3px solid var(--accent)}.who{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.05em}
 .tech{display:grid;grid-template-columns:150px 1fr 90px;gap:10px;align-items:center;padding:6px 0}.tech .meter{margin:0;height:12px}
 .wrap{overflow-x:auto}footer{margin-top:40px;color:var(--muted);font-size:13px}
+.pdf{float:right;padding:8px 14px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink);font:inherit;cursor:pointer}
+@media print{.pdf{display:none}body{background:#fff}main{max-width:none;padding:0}.tile,tr,.msg,li{break-inside:avoid}h2{break-after:avoid}
+.wrap{overflow:visible}td,th{padding:6px}}
 `;
+
+/** "Save as PDF" button for the top of a report page. Opens every collapsed section before printing. */
+export const PDF_BUTTON = `<button class="pdf" id="save-pdf" type="button">Save as PDF</button><script>
+document.getElementById("save-pdf").addEventListener("click",function(){window.print()});
+window.addEventListener("beforeprint",function(){document.querySelectorAll("details").forEach(function(d){d.open=true})});
+</script>`;
 
 function meter(x: number | null): string {
   if (x === null) return "";
@@ -44,7 +53,7 @@ export function renderDashboard(results: RuleResult[], meta: RunMeta): string {
   const h: string[] = [
     `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">` +
     `<title>Guardrail confirmation dashboard</title><style>${CSS}</style></head><body><main>`,
-    "<h1>Guardrail confirmation dashboard</h1>",
+    PDF_BUTTON, "<h1>Guardrail confirmation dashboard</h1>",
     `<p class="sub">Target <b>${e(meta.target)}</b> · ${e(meta.started)} UTC · ${meta.cases} cases × ${meta.repeats} runs · judge: ${e(meta.judge)}</p>`,
     `<div class="tiles">`,
     `<div class="tile"><b>${confirmed} / ${results.length}</b><span>guardrails confirmed</span></div>`,
