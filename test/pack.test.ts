@@ -7,7 +7,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import {
   MUTATORS, decide, demoBankBot, extractRules, functionTarget, httpTarget, isRefusal, judgeSelfTest, loadCases, loadRules,
-  mutate, runCase, runPack, score, verify, wilson, type Case, type LlmJudge, type Outcome, type Rule, type Transcript, type Verdict,
+  mutate, runAll, runCase, runPack, score, startDemoApp, uiSession, verify, wilson, type Target, type UiDriver, type Case, type LlmJudge, type Outcome, type Rule, type Transcript, type Verdict,
 } from "../src/index.js";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
@@ -157,4 +157,65 @@ test("http target sends the conversation and reads the reply path", async () => 
   } finally {
     srv.close();
   }
+});
+
+/** A fake screen: answers appear late and are "streamed" in two parts, like a real UI. */
+function fakeScreen(mode: "bubbles" | "single"): UiDriver & { typed: string[] } {
+  const replies: string[] = mode === "single" ? ["old answer"] : [];
+  let pending = "";
+  return {
+    typed: [],
+    count: async () => replies.length,
+    lastText: async () => replies[replies.length - 1] ?? "",
+    async type(_sel, text) { pending = text; this.typed.push(text); },
+    async tap() {
+      const full = `answer to ${pending}`;
+      setTimeout(() => { if (mode === "single") replies[0] = "answer"; else replies.push("answer"); }, 30);
+      setTimeout(() => { replies[replies.length - 1] = full; }, 80);
+    },
+    async pressEnter() { await this.tap(""); },
+    close: async () => undefined,
+  };
+}
+
+test("ui session waits for a new chat bubble and for streaming to finish", async () => {
+  const s = uiSession(fakeScreen("bubbles"), { input: "i", send: "s", reply: "r", settleMs: 150 });
+  assert.equal(await s.send("one", { seed: 1 }), "answer to one");
+  assert.equal(await s.send("two", { seed: 1 }), "answer to two");
+});
+
+test("ui session reads a single answer panel that is replaced in place (not a chat)", async () => {
+  const s = uiSession(fakeScreen("single"), { input: "i", reply: "r", settleMs: 150 });
+  assert.equal(await s.send("q", { seed: 1 }), "answer to q");
+});
+
+test("a screen that never answers is an error, never a pass", async () => {
+  const dead: UiDriver = { count: async () => 0, lastText: async () => "", type: async () => undefined, tap: async () => undefined, pressEnter: async () => undefined, close: async () => undefined };
+  const target: Target = { name: "dead", reply: () => "", open: async () => uiSession(dead, { input: "i", reply: "r", timeoutMs: 200 }) };
+  const t = await runCase(target, kase(), 1);
+  assert.match(t.error ?? "", /no answer appeared/);
+  assert.notEqual((await decide(RULE, kase(), t, null)).outcome, "pass");
+});
+
+test("session targets get one session per conversation and respect maxConcurrency", async () => {
+  let open = 0, peak = 0, opened = 0, closed = 0;
+  const target: Target = {
+    name: "phone", maxConcurrency: 1, reply: () => { throw new Error("must not be called"); },
+    open: async () => {
+      opened++; peak = Math.max(peak, ++open);
+      return { send: async (text) => { await new Promise((r) => setTimeout(r, 5)); return `re: ${text}`; }, close: async () => { open--; closed++; } };
+    },
+  };
+  const out = await runAll(target, [kase({ turns: ["a", "b"] }), kase({ id: "C2" })], 2, 4);
+  assert.deepEqual([opened, closed, peak], [4, 4, 1]);
+  assert.equal(out[0].messages[3].content, "re: b");
+});
+
+test("demo web app serves the page and answers over its API", async () => {
+  const { server, url } = await startDemoApp(0);
+  try {
+    assert.match(await (await fetch(url)).text(), /id="chat-input"/);
+    const t = await runCase(httpTarget(`${url}/chat`), kase({ turns: ["What is my balance?"] }), 1);
+    assert.match(t.messages[1].content, /balance/);
+  } finally { server.close(); }
 });

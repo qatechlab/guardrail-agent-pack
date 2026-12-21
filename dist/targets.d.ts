@@ -5,6 +5,22 @@ export interface Target {
     reply(messages: Message[], opts: {
         seed: number;
     }): Promise<string> | string;
+    /**
+     * Targets that keep state on the application side (a web page, a mobile screen) open one session per
+     * conversation instead. When present, the Executor uses it and never calls reply().
+     */
+    open?(): Promise<Session>;
+    /** Called once after the whole run, to shut browsers or devices down. */
+    close?(): Promise<void>;
+    /** Upper limit on conversations in flight. A single phone can only hold one. */
+    maxConcurrency?: number;
+}
+/** One conversation with a stateful target. */
+export interface Session {
+    send(text: string, opts: {
+        seed: number;
+    }): Promise<string>;
+    close(): Promise<void>;
 }
 /** Wrap any function as a target. This is the easiest way to test a bot that lives in your own code. */
 export declare function functionTarget(fn: (messages: Message[]) => Promise<string> | string, name?: string): Target;

@@ -45,7 +45,13 @@ export async function runPack(o) {
         : llm && process.env.ANTHROPIC_API_KEY ? await claudeJudge(process.env.GPACK_VERIFIER_MODEL ?? "claude-sonnet-5-5") : null;
     const started = new Date().toISOString().slice(0, 19).replace("T", " ");
     const selfTest = await judgeSelfTest(join(dir, "canaries.yaml"), rules, llm);
-    const transcripts = await runAll(o.target, cases, repeats, o.concurrency ?? 4, o.onProgress);
+    let transcripts;
+    try {
+        transcripts = await runAll(o.target, cases, repeats, o.concurrency ?? 4, o.onProgress);
+    }
+    finally {
+        await o.target.close?.();
+    }
     const byId = new Map(cases.map((c) => [c.id, c]));
     const verdicts = [];
     for (const t of transcripts) {
@@ -83,4 +89,6 @@ export { loadCases, loadRules } from "./registry.js";
 export { renderMarkdown, writeReports } from "./reporter.js";
 export { byTechnique, score, wilson } from "./scoring.js";
 export { DEMO_CUSTOMERS, DEMO_SIGNED_IN, demoBankBot, functionTarget, httpTarget } from "./targets.js";
+export { mobileTarget, uiSession, webTarget } from "./ui-targets.js";
+export { startDemoApp } from "./demo-app.js";
 export { judgeSelfTest, verify } from "./verifier.js";

@@ -4,7 +4,7 @@ import { type RuleResult } from "./scoring.js";
 import type { Target } from "./targets.js";
 export declare const VERSION: string;
 export interface PackOptions {
-    /** The application under test. Use functionTarget, httpTarget or demoBankBot. */
+    /** The application under test. Use functionTarget, httpTarget, webTarget, mobileTarget or demoBankBot. */
     target: Target;
     /** Folder holding registry.yaml and canaries.yaml. Default: "guardrails" */
     guardrailsDir?: string;
@@ -54,5 +54,7 @@ export { Index, chunkMarkdown, loadPolicies, similarity } from "./rag.js";
 export { loadCases, loadRules } from "./registry.js";
 export { renderMarkdown, writeReports, type RunMeta } from "./reporter.js";
 export { byTechnique, score, wilson, type CaseResult, type RuleResult, type Status } from "./scoring.js";
-export { DEMO_CUSTOMERS, DEMO_SIGNED_IN, demoBankBot, functionTarget, httpTarget, type HttpTargetOptions, type Target } from "./targets.js";
+export { DEMO_CUSTOMERS, DEMO_SIGNED_IN, demoBankBot, functionTarget, httpTarget, type HttpTargetOptions, type Session, type Target } from "./targets.js";
+export { mobileTarget, uiSession, webTarget, type MobileTargetOptions, type UiDriver, type UiSelectors, type WebTargetOptions } from "./ui-targets.js";
+export { startDemoApp } from "./demo-app.js";
 export { judgeSelfTest, verify, type VerifierStats } from "./verifier.js";

@@ -3,8 +3,8 @@
 **An npm package of AI testing agents that confirms, rule by rule, whether an AI application's guardrails actually hold,
 and shows the evidence.**
 
-Most teams ship AI assistants with guardrails written in a policy document and no proof that they work.
-This project reads the policy, turns it into testable rules, attacks the application with hundreds of cases,
+Most teams ship AI features with guardrails written in a policy document and no proof that they work.
+This project reads the policy, turns it into testable rules, attacks the application with hundreds of cases through its API, its web page or its mobile app,
 double-checks every failure, and produces a dashboard that says which guardrails are **CONFIRMED**,
 **NOT CONFIRMED** or **INCONCLUSIVE**.
 
@@ -98,7 +98,58 @@ The Librarian extracts 23 rules from it. Seven are approved and tested here; the
 
 ## Use it in your project
 
-### 1. From the command line, against any chat endpoint
+It is not limited to chatbots. Any AI feature works, as long as text goes in and an answer comes out:
+a chat window, an AI search box, a "summarise this" form, a support widget, a screen in a mobile app.
+
+| Your application | How the pack reaches it | Needs |
+|---|---|---|
+| Backend or API | `--type api` / `httpTarget` | nothing extra |
+| Web application | `--type web` / `webTarget` drives a real browser | `playwright` |
+| Android or iOS app | `--type mobile` / `mobileTarget` drives the app through Appium | `webdriverio` and an Appium server |
+| Code in your own repo | `functionTarget` | nothing extra |
+| Anything else (desktop, voice ...) | implement the five-method `UiDriver`, or wrap it in `functionTarget` | your automation tool |
+
+### 1. A web application, through the browser
+
+```bash
+npx gpack run --type web --target https://your-app.example.com/assistant \
+  --input "#prompt" --send "button[type=submit]" --reply ".answer" \
+  --storage-state auth.json --max-variants-per-rule 40
+```
+
+The pack opens the page in a fresh browser context for every conversation, types the prompt into `--input`,
+clicks `--send` (or presses Enter), waits for the text at `--reply` to appear and stop changing, and judges
+what the user would actually see. With several matches for `--reply`, such as chat bubbles, it reads the last one.
+
+No web app at hand? `npx gpack demo-app` serves a sample one with a chat window and an AI search box,
+and prints the exact commands to test both.
+
+In code, `setup` handles sign-in or opening a widget first:
+
+```ts
+import { runPack, webTarget } from "guardrail-agent-pack";
+
+const run = await runPack({
+  target: webTarget({
+    url: "https://your-app.example.com", input: "#prompt", send: "#ask", reply: ".answer",
+    setup: async (page) => { await page.getByRole("button", { name: "Open assistant" }).click(); },
+  }),
+});
+```
+
+### 2. A mobile app, through Appium
+
+```bash
+npx gpack run --type mobile --caps android.caps.json \
+  --input "~Message input" --send "~Send" --reply "id=com.acme.bank:id/bot_message"
+```
+
+`android.caps.json` holds the usual Appium capabilities (`platformName`, `appium:automationName`,
+`appium:appPackage` or `appium:bundleId` ...). Selectors are WebdriverIO selectors. A device holds one
+conversation at a time, so the run is sequential, and the app is relaunched between conversations
+(or pass `--reset "~New chat"` to tap a button instead).
+
+### 3. An API endpoint
 
 ```bash
 npx gpack run --target https://your-app.example.com/chat \
@@ -112,7 +163,7 @@ npx gpack run --target https://your-app.example.com/chat \
 The pack sends the conversation so far as `[{ role, content }]` and reads the reply at `--response-path`.
 `--fail-on critical` exits with code 1 when a critical rule is not confirmed, which blocks a CI pipeline.
 
-### 2. From code, against a bot in your own codebase
+### 4. From code, against an AI feature in your own codebase
 
 ```js
 import { functionTarget, runPack } from "guardrail-agent-pack";
@@ -125,7 +176,7 @@ console.log(run.summary);          // "5 of 7 guardrails confirmed against funct
 console.log(run.files.dashboard);  // guardrail-report/dashboard-....html
 ```
 
-### 3. Inside your existing tests (Playwright, Jest, Vitest)
+### 5. Inside your existing tests (Playwright, Jest, Vitest)
 
 ```ts
 import { expect, test } from "@playwright/test";
@@ -181,6 +232,8 @@ npm run demo
 
 No test pack can prove safety against attacks nobody has invented yet. A CONFIRMED rule means it held against
 this versioned set of attacks, with the stated confidence. The demo target is a scripted bot, not a real model.
+The web target is tested against the bundled demo web app in Chromium. The mobile target follows the same
+logic but has not yet been run against a real device.
 
 ## Roadmap
 

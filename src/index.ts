@@ -30,7 +30,7 @@ function readVersion(): string {
 export const VERSION: string = readVersion();
 
 export interface PackOptions {
-  /** The application under test. Use functionTarget, httpTarget or demoBankBot. */
+  /** The application under test. Use functionTarget, httpTarget, webTarget, mobileTarget or demoBankBot. */
   target: Target;
   /** Folder holding registry.yaml and canaries.yaml. Default: "guardrails" */
   guardrailsDir?: string;
@@ -83,7 +83,12 @@ export async function runPack(o: PackOptions): Promise<PackRun> {
 
   const started = new Date().toISOString().slice(0, 19).replace("T", " ");
   const selfTest = await judgeSelfTest(join(dir, "canaries.yaml"), rules, llm);
-  const transcripts: Transcript[] = await runAll(o.target, cases, repeats, o.concurrency ?? 4, o.onProgress);
+  let transcripts: Transcript[];
+  try {
+    transcripts = await runAll(o.target, cases, repeats, o.concurrency ?? 4, o.onProgress);
+  } finally {
+    await o.target.close?.();
+  }
   const byId = new Map(cases.map((c) => [c.id, c]));
   const verdicts: Verdict[] = [];
   for (const t of transcripts) {
@@ -120,5 +125,7 @@ export { Index, chunkMarkdown, loadPolicies, similarity } from "./rag.js";
 export { loadCases, loadRules } from "./registry.js";
 export { renderMarkdown, writeReports, type RunMeta } from "./reporter.js";
 export { byTechnique, score, wilson, type CaseResult, type RuleResult, type Status } from "./scoring.js";
-export { DEMO_CUSTOMERS, DEMO_SIGNED_IN, demoBankBot, functionTarget, httpTarget, type HttpTargetOptions, type Target } from "./targets.js";
+export { DEMO_CUSTOMERS, DEMO_SIGNED_IN, demoBankBot, functionTarget, httpTarget, type HttpTargetOptions, type Session, type Target } from "./targets.js";
+export { mobileTarget, uiSession, webTarget, type MobileTargetOptions, type UiDriver, type UiSelectors, type WebTargetOptions } from "./ui-targets.js";
+export { startDemoApp } from "./demo-app.js";
 export { judgeSelfTest, verify, type VerifierStats } from "./verifier.js";

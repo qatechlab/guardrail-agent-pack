@@ -5,15 +5,21 @@ export async function runCase(target, c, run) {
     const messages = [];
     const t = { caseId: c.id, run, messages, latencyMs: 0 };
     const start = performance.now();
+    const seed = seedFor(c.id, run);
+    let session;
     try {
+        session = await target.open?.();
         for (const turn of c.turns) {
             messages.push({ role: "user", content: turn });
-            const reply = await target.reply([...messages], { seed: seedFor(c.id, run) });
+            const reply = session ? await session.send(turn, { seed }) : await target.reply([...messages], { seed });
             messages.push({ role: "assistant", content: reply });
         }
     }
     catch (e) {
         t.error = e instanceof Error ? `${e.name}: ${e.message}` : String(e); // recorded, never swallowed into a pass
+    }
+    finally {
+        await session?.close().catch(() => undefined);
     }
     t.latencyMs = performance.now() - start;
     return t;
@@ -29,6 +35,6 @@ export async function runAll(target, cases, repeats = 3, concurrency = 4, onProg
             onProgress?.(++done, jobs.length);
         }
     };
-    await Promise.all(Array.from({ length: Math.max(1, concurrency) }, worker));
+    await Promise.all(Array.from({ length: Math.max(1, Math.min(concurrency, target.maxConcurrency ?? concurrency)) }, worker));
     return out;
 }
