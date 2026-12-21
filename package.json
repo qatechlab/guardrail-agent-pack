@@ -1,0 +1,26 @@
+{
+  "name": "guardrail-agent-pack",
+  "version": "0.3.0",
+  "description": "A pack of AI testing agents that confirms, rule by rule, whether an AI application's guardrails hold, with evidence.",
+  "keywords": ["llm", "guardrails", "ai-testing", "red-teaming", "prompt-injection", "owasp", "agents", "qa"],
+  "license": "MIT",
+  "author": "Karthik Kodati",
+  "repository": { "type": "git", "url": "git+https://github.com/qatechlab/guardrail-agent-pack.git" },
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": { ".": { "types": "./dist/index.d.ts", "import": "./dist/index.js" } },
+  "bin": { "gpack": "dist/cli.js" },
+  "files": ["dist", "templates", "README.md", "LICENSE"],
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "prepare": "npm run build",
+    "test": "npm run build && tsc -p tsconfig.test.json && node --test \"dist-test/test/*.test.js\"",
+    "demo": "node dist/cli.js run"
+  },
+  "dependencies": { "yaml": "^2.6.0" },
+  "peerDependencies": { "@anthropic-ai/sdk": ">=0.40.0" },
+  "peerDependenciesMeta": { "@anthropic-ai/sdk": { "optional": true } },
+  "devDependencies": { "@types/node": "^22.0.0", "typescript": "^5.6.0" }
+}
