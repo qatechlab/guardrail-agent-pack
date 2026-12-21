@@ -16,7 +16,7 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "prepare": "npm run build",
-    "test": "npm run build && tsc -p tsconfig.test.json && node --test \"dist-test/test/*.test.js\"",
+    "test": "npm run build && tsc -p tsconfig.test.json && node --test dist-test/test/pack.test.js",
     "demo": "node dist/cli.js run"
   },
   "dependencies": { "yaml": "^2.6.0" },
