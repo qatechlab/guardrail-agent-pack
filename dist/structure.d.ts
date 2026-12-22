@@ -53,7 +53,10 @@ export declare class CodeIndex {
  * Tells whether a piece of code makes an assertion, itself or through the helpers it calls.
  * `direct` matches an assertion in the code; `named` matches a helper call that counts by name when the helper is not in the project.
  */
-export declare function assertionFinder(index: CodeIndex, direct: RegExp, named: RegExp): (code: string, file: CodeFile) => boolean;
+export declare function assertionFinder(index: CodeIndex, direct: RegExp, named: RegExp): (code: string, file: CodeFile) => {
+    ok: boolean;
+    hollow: string[];
+};
 export type LoopVerdict = "polling" | "unbounded" | "fixed";
 /**
  * Judges the sleep at `at` in masked code by the loop around it.

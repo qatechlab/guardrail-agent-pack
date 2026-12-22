@@ -369,3 +369,20 @@ test("audit reports calls to a sleep helper, not the helper's own definition", (
   const f = waits(helper, { "tests/b.spec.ts": spec("await pauseFor(DELAY);\n  await expect(page).toHaveURL('/');", 'import { pauseFor } from "../helpers/poll";') });
   assert.deepEqual(f.map((x) => `${x.file}:${x.line}`), ["tests/b.spec.ts:3"]);
 });
+
+test("a helper that passed by name in 0.6 is only reported when it really checks nothing", () => {
+  const helper = (body: string) => ({ "tests/a.spec.ts": spec("await verifySaved(page);", `async function verifySaved(page) { ${body} }`) });
+  // waiting for a condition fails the test on a timeout, so in an assertion-named helper it is the check
+  for (const body of ["await page.waitForSelector('.saved');", "await page.locator('.saved').waitFor();", "await page.waitForURL('/done');",
+    "await $('.saved').waitForDisplayed();", "await browser.waitUntil(async () => (await $('.s').getText()) === 'Saved');", "await softAssert.equal(await page.title(), 'Saved');"])
+    assert.ok(asserts(helper(body)), body);
+  // a predicate handed to waitUntil: the wait is the check
+  assert.ok(asserts({ "cypress/e2e/a.cy.ts": 'it("waits for the flag", () => {\n  const checkFlag = () => window.flag === true;\n  cy.waitUntil(checkFlag, { interval: 100 });\n});\n' }));
+  assert.ok(asserts({ "tests/a.spec.ts": spec("await browser.waitUntil(async () => (await $('.s').getText()) === 'Saved');") }));
+  // still reported, and the report names the helper that turned out to be empty
+  for (const body of ["await page.click('#save');", "await page.waitForLoadState();", "await page.waitForTimeout(500);"]) {
+    const f = auditFiles(helper(body))("TQ-ASSERT-001").findings;
+    assert.equal(f.length, 1, body);
+    assert.match(f[0].note!, /verifySaved\(\) is named like a check but contains no assertion/);
+  }
+});

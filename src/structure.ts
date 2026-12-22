@@ -286,15 +286,17 @@ function depthBetween(code: string, from: number, to: number): number {
  * Tells whether a piece of code makes an assertion, itself or through the helpers it calls.
  * `direct` matches an assertion in the code; `named` matches a helper call that counts by name when the helper is not in the project.
  */
-export function assertionFinder(index: CodeIndex, direct: RegExp, named: RegExp): (code: string, file: CodeFile) => boolean {
+export function assertionFinder(index: CodeIndex, direct: RegExp, named: RegExp): (code: string, file: CodeFile) => { ok: boolean; hollow: string[] } {
   const known = new Map<Def, boolean>();
   const inDef = (d: Def, path: Set<Def>): boolean => {
     if (known.has(d)) return known.get(d)!;
     if (path.has(d)) return false;
     const code = index.body(d), before = path.size;
     path.add(d);
-    // An assertion-named helper also counts when it throws on a mismatch, or calls an assertion function it was given.
-    const trusted = () => named.test(`${d.name}(`) && (/\bthrow\b/.test(code) || index.calls(code).some((c) => !c.receiver && !c.chained && d.params.includes(c.name)));
+    // An assertion-named helper also counts when it throws on a mismatch, waits for a condition (which fails on a
+    // timeout), or calls an assertion function it was given.
+    const trusted = () => named.test(`${d.name}(`) && (/\bthrow\b/.test(code) || CONDITION_WAIT.test(code) || SOFT_ASSERT.test(code) ||
+      index.calls(code).some((c) => !c.receiver && !c.chained && d.params.includes(c.name)));
     const found = direct.test(code) || trusted() || inCode(code, d.file, d.cls, path);
     path.delete(d);
     if (found || before === 0) known.set(d, found); // a "no" reached inside a cycle may be incomplete
@@ -305,8 +307,18 @@ export function assertionFinder(index: CodeIndex, direct: RegExp, named: RegExp)
       const defs = index.resolve(call, file, code, cls);
       return defs.length ? defs.every((d) => inDef(d, path)) : named.test(`${call.name}(`);
     });
-  return (source, file) => { const code = mask(source); return direct.test(code) || inCode(code, file, undefined, new Set()); };
+  return (source, file) => {
+    const code = mask(source);
+    if (direct.test(code) || inCode(code, file, undefined, new Set())) return { ok: true, hollow: [] };
+    // Helpers named like a check that were opened and found empty: worth naming in the report.
+    const hollow = index.calls(code).filter((c) => named.test(`${c.name}(`) && index.resolve(c, file, code).length).map((c) => c.name);
+    return { ok: false, hollow: [...new Set(hollow)] };
+  };
 }
+
+/** Waits that fail on a timeout when the condition never holds. A wait for a load state or a fixed time is not one. */
+const CONDITION_WAIT = /\.waitFor(?:Selector|URL|Response|Request|Function|Event|Displayed|Exist|Enabled|Clickable)?\s*\(|\bwaitUntil\s*\(/;
+const SOFT_ASSERT = /(?<![\w$])\w*(?:[aA]ssert|[eE]xpect)\w*\s*[.(]/;
 
 const COMPARES = /(?<![=<>])[<>]=?(?![<>])|[=!]==?/;
 const CLOCK = /\bDate\.now\s*\(|\bperformance\.now\s*\(|\bnew Date\b/;

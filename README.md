@@ -90,7 +90,8 @@ From code: `import { auditTests } from "guardrail-agent-pack"`.
 
 - **Assertions inside helpers count (TQ-ASSERT-001).** The audit opens the helpers a test calls, and the helpers they
   call: functions, page object methods (also inherited or from a fixture such as `loginPage`), and Cypress custom
-  commands. The name does not matter. A `verifySaved()` that checks nothing is reported. A helper from an npm package
+  commands. The name does not matter. A `verifySaved()` that checks nothing is reported, and the report names it.
+  In a helper named like a check, a throw or a wait for a condition (`waitForSelector`, `waitUntil`) counts as the check. A helper from an npm package
   cannot be opened, so it counts only when its name starts with verify, assert, expect, check, validate, ensure or should.
 - **Sleeps inside bounded polling loops do not count (TQ-WAIT-001).** The loop has to re-check a state, stop early on it,
   and have a limit on attempts or time. The report says how many were left out. A loop that sleeps without checking

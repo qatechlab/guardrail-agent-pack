@@ -127,7 +127,7 @@ function grep(files, code, re, note) {
         }
     return out;
 }
-const ASSERT = /\bexpect\s*[.(]|\bassert\s*[.(]|\.should\s*\(|\bshould\.|\.toHaveScreenshot\(|\.toMatchSnapshot\(|\bcy\.contains\(|\bt\.(ok|equal|is)\(|\bcheckA11y\(/;
+const ASSERT = /\bexpect\s*[.(]|\bwaitUntil\s*\(|\bassert\s*[.(]|\.should\s*\(|\bshould\.|\.toHaveScreenshot\(|\.toMatchSnapshot\(|\bcy\.contains\(|\bt\.(ok|equal|is)\(|\bcheckA11y\(/;
 const ASSERT_HELPER = /\b(?:verify|assert|expect|check|validate|ensure|should)[A-Z_]\w*\s*\(/;
 const NEGATIVE = /\b(invalid|incorrect|wrong|errors?|fails?|failure|reject\w*|denied|deny|unauthori[sz]ed|forbidden|empty|missing|blank|without|not|cannot|can't|unable|negative|boundary|exceeds?|too (long|short|many)|expired?|locked|disabled|mandatory|required|duplicate|non[- ]existent|malformed|limit)\b/i;
 const SECURITY = /\b(xss|cross[- ]site|script injection|sql ?injection|sqli|csrf|unauthori[sz]ed|forbidden|access control|permissions?|privileges?|session (timeout|expiry|expires|fixation)|brute[- ]?force|lock(ed)? ?out|password policy|idor|direct url|without (logging in|login|auth)|not logged in|logged out|role[- ]based|other user'?s|security)\b/i;
@@ -139,9 +139,10 @@ const RULES = [
         fix: "End every test with an assertion on the outcome the user cares about (a visible message, a saved value, a URL), not only on the steps.",
         check({ tests, index }, max) {
             const asserts = assertionFinder(index, ASSERT, ASSERT_HELPER);
-            const bad = tests.filter((t) => !t.modifier.includes("todo") && !ASSERT.test(t.body) && !asserts(t.body, t.file));
+            const bad = tests.filter((t) => !t.modifier.includes("todo") && !ASSERT.test(t.body)).map((t) => ({ t, ...asserts(t.body, t.file) })).filter((x) => !x.ok);
             return { ok: tests.length ? bad.length / tests.length <= max : null, measured: `${share(bad.length, tests.length)} tests have no assertion`,
-                findings: bad.map((t) => ({ file: t.file.path, line: t.line, snippet: t.title, note: "no assertion in the test or in the helpers it calls" })) };
+                findings: bad.map(({ t, hollow }) => ({ file: t.file.path, line: t.line, snippet: t.title,
+                    note: hollow.length ? `${hollow.map((h) => `${h}()`).join(", ")} ${hollow.length > 1 ? "are" : "is"} named like a check but contains no assertion` : "no assertion in the test or in the helpers it calls" })) };
         },
     },
     {

@@ -339,8 +339,10 @@ export function assertionFinder(index, direct, named) {
             return false;
         const code = index.body(d), before = path.size;
         path.add(d);
-        // An assertion-named helper also counts when it throws on a mismatch, or calls an assertion function it was given.
-        const trusted = () => named.test(`${d.name}(`) && (/\bthrow\b/.test(code) || index.calls(code).some((c) => !c.receiver && !c.chained && d.params.includes(c.name)));
+        // An assertion-named helper also counts when it throws on a mismatch, waits for a condition (which fails on a
+        // timeout), or calls an assertion function it was given.
+        const trusted = () => named.test(`${d.name}(`) && (/\bthrow\b/.test(code) || CONDITION_WAIT.test(code) || SOFT_ASSERT.test(code) ||
+            index.calls(code).some((c) => !c.receiver && !c.chained && d.params.includes(c.name)));
         const found = direct.test(code) || trusted() || inCode(code, d.file, d.cls, path);
         path.delete(d);
         if (found || before === 0)
@@ -351,8 +353,18 @@ export function assertionFinder(index, direct, named) {
         const defs = index.resolve(call, file, code, cls);
         return defs.length ? defs.every((d) => inDef(d, path)) : named.test(`${call.name}(`);
     });
-    return (source, file) => { const code = mask(source); return direct.test(code) || inCode(code, file, undefined, new Set()); };
+    return (source, file) => {
+        const code = mask(source);
+        if (direct.test(code) || inCode(code, file, undefined, new Set()))
+            return { ok: true, hollow: [] };
+        // Helpers named like a check that were opened and found empty: worth naming in the report.
+        const hollow = index.calls(code).filter((c) => named.test(`${c.name}(`) && index.resolve(c, file, code).length).map((c) => c.name);
+        return { ok: false, hollow: [...new Set(hollow)] };
+    };
 }
+/** Waits that fail on a timeout when the condition never holds. A wait for a load state or a fixed time is not one. */
+const CONDITION_WAIT = /\.waitFor(?:Selector|URL|Response|Request|Function|Event|Displayed|Exist|Enabled|Clickable)?\s*\(|\bwaitUntil\s*\(/;
+const SOFT_ASSERT = /(?<![\w$])\w*(?:[aA]ssert|[eE]xpect)\w*\s*[.(]/;
 const COMPARES = /(?<![=<>])[<>]=?(?![<>])|[=!]==?/;
 const CLOCK = /\bDate\.now\s*\(|\bperformance\.now\s*\(|\bnew Date\b/;
 function loopsOf(code) {
