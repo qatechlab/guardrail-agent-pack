@@ -5,7 +5,7 @@ import { pathToFileURL } from "node:url";
 /** Writes `<name>.pdf` next to the given HTML report and returns its path. */
 export async function htmlToPdf(htmlPath: string, pdfPath = htmlPath.replace(/\.html?$/i, "") + ".pdf"): Promise<string> {
   let pw: any;
-  try { pw = await import("playwright"); }
+  try { pw = await import("playwright" as string); }
   catch {
     try { pw = await import("@playwright/test" as string); }
     catch { throw new Error('PDF output needs Playwright. Install it with: npm install --save-dev playwright && npx playwright install chromium'); }

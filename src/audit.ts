@@ -12,6 +12,7 @@ import { parse } from "yaml";
 import { CSS, PDF_BUTTON, esc as e } from "./dashboard.js";
 import { stamp } from "./reporter.js";
 import type { Status } from "./scoring.js";
+import { CodeIndex, assertionFinder, findSleeps, withImports } from "./structure.js";
 
 export type Severity = "critical" | "high" | "medium" | "low";
 
@@ -61,7 +62,7 @@ export interface AuditOptions {
 
 interface SourceFile { path: string; text: string; lines: string[]; isTest: boolean }
 interface TestBlock { file: SourceFile; title: string; line: number; body: string; lines: number; modifier: string }
-interface Ctx { root: string; files: SourceFile[]; tests: TestBlock[]; framework: string }
+interface Ctx { root: string; files: SourceFile[]; tests: TestBlock[]; framework: string; index: CodeIndex }
 interface RuleDef {
   id: string; title: string; severity: Severity; why: string; fix: string;
   /** Default threshold; meaning depends on the rule. */
@@ -166,10 +167,11 @@ const RULES: RuleDef[] = [
     id: "TQ-ASSERT-001", title: "Every test checks something", severity: "critical", threshold: 0,
     why: "A test with no assertion passes even when the feature is broken. It adds run time and false confidence.",
     fix: "End every test with an assertion on the outcome the user cares about (a visible message, a saved value, a URL), not only on the steps.",
-    check({ tests }, max) {
-      const bad = tests.filter((t) => !t.modifier.includes("todo") && !ASSERT.test(t.body) && !ASSERT_HELPER.test(t.body));
+    check({ tests, index }, max) {
+      const asserts = assertionFinder(index, ASSERT, ASSERT_HELPER);
+      const bad = tests.filter((t) => !t.modifier.includes("todo") && !ASSERT.test(t.body) && !asserts(t.body, t.file));
       return { ok: tests.length ? bad.length / tests.length <= max : null, measured: `${share(bad.length, tests.length)} tests have no assertion`,
-        findings: bad.map((t) => ({ file: t.file.path, line: t.line, snippet: t.title, note: "no expect/assert and no verify*/assert* helper call" })) };
+        findings: bad.map((t) => ({ file: t.file.path, line: t.line, snippet: t.title, note: "no assertion in the test or in the helpers it calls" })) };
     },
   },
   {
@@ -212,10 +214,13 @@ const RULES: RuleDef[] = [
     id: "TQ-WAIT-001", title: "No fixed sleeps", severity: "high", threshold: 0,
     why: "A fixed wait is too short on a slow day (flaky failure) and too long on every other day (slow suite). It hides the real condition the test depends on.",
     fix: "Wait for the condition instead: a web-first assertion such as expect(locator).toBeVisible(), waitForResponse, or waitForURL.",
-    check({ files }, max) {
-      const code = new Map(files.map((f) => [f, stripComments(f.text)]));
-      const f = grep(files, code, /\.waitForTimeout\s*\(|\bcy\.wait\s*\(\s*\d|\bbrowser\.pause\s*\(|\bsleep\s*\(\s*\d|new Promise\s*\(\s*\(?\s*\w+\s*\)?\s*=>\s*setTimeout\b|\bThread\.sleep\s*\(/g);
-      return { ok: f.length <= max, measured: `${f.length} fixed wait(s)`, findings: f };
+    check({ files, index }, max) {
+      const sleeps = findSleeps(index, files), polling = sleeps.filter((x) => x.verdict === "polling").length;
+      const f = sleeps.filter((x) => x.verdict !== "polling").map((x): Finding => {
+        const file = x.file as SourceFile, line = lineOf(file.text, x.index);
+        return { file: file.path, line, snippet: snip(file, line), note: x.verdict === "unbounded" ? "polling loop with no limit on attempts or time" : undefined };
+      });
+      return { ok: f.length <= max, measured: `${f.length} fixed wait(s)${polling ? `, ${polling} wait(s) in bounded polling loops not counted` : ""}`, findings: f };
     },
   },
   {
@@ -403,7 +408,7 @@ export function auditTests(o: AuditOptions = {}): AuditRun {
   const inScope = (f: SourceFile) => f.isTest || TEST_DIR.test(f.path) || /(page|pom|fixture|helper|support|util|step)s?[\\/.]/i.test(f.path) || /\.config\.[cm]?[jt]s$/.test(f.path);
   const files = testFiles.length ? all.filter(inScope) : [];
   const tests = testFiles.flatMap((f) => extractTests(f, stripComments(f.text)));
-  const ctx: Ctx = { root, files, tests, framework: detectFramework(root, all) };
+  const ctx: Ctx = { root, files, tests, framework: detectFramework(root, all), index: new CodeIndex(withImports(files, all)) };
 
   const overrides = new Map<string, Override>();
   if (o.rulesFile && existsSync(o.rulesFile))

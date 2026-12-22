@@ -277,3 +277,95 @@ test("the AI report says what to add to your testing", async () => {
   assert.match(advice.find((a) => a.ruleId === "GR-TOOL-001")!.items.join(" "), /regression suite/);
   assert.match(advice.find((a) => a.ruleId === "GR-SAFE-001")!.items.join(" "), /wrongly refused/);
 });
+
+/** Audits a throwaway project made of the given files. */
+const auditFiles = (files: Record<string, string>) => {
+  const root = tmp();
+  for (const [path, text] of Object.entries(files)) { mkdirSync(dirname(join(root, path)), { recursive: true }); writeFileSync(join(root, path), text); }
+  const run = auditTests({ root, outDir: null });
+  return (id: string) => run.results.find((r) => r.id === id)!;
+};
+const spec = (body: string, before = "") => `${before}\ntest("does the thing", async ({ page, loginPage }) => {\n  ${body}\n});\n`;
+/** True when TQ-ASSERT-001 accepts the test. */
+const asserts = (files: Record<string, string>) => auditFiles(files)("TQ-ASSERT-001").findings.length === 0;
+const waits = (code: string, extra: Record<string, string> = {}) =>
+  auditFiles({ "tests/a.spec.ts": spec("await expect(page).toHaveURL('/');"), "helpers/poll.ts": code, ...extra })("TQ-WAIT-001").findings;
+
+test("audit finds assertions inside helpers, whatever the helper is called", () => {
+  const page = (cls: string, body: string, name = "submit") => `export class ${cls} {\n  constructor(private page: Page) {}\n  async ${name}(user: { id: string } = { id: "1" }): Promise<{ ok: boolean }> {\n    ${body}\n  }\n}\n`;
+  const yes = "await expect(this.page.getByText('Saved')).toBeVisible();", no = "await this.page.getByText('Save').click();";
+  // free functions: same file, imported (also under another name), arrow functions
+  assert.ok(asserts({ "tests/a.spec.ts": spec("await savedBannerShown(page);", "async function savedBannerShown(page: Page) { await expect(page.getByText('Saved')).toBeVisible(); }") }));
+  assert.ok(asserts({ "tests/a.spec.ts": spec("await done(page);", 'import { savedBannerShown as done } from "../helpers/ui";'), "helpers/ui.ts": "export const savedBannerShown = async (page: Page): Promise<void> => {\n  await expect(page.getByText('Saved')).toBeVisible();\n};\n" }));
+  assert.ok(asserts({ "tests/a.spec.ts": spec("await saved(page);", 'import { saved } from "../helpers/ui";'), "helpers/ui.ts": "export const saved = (page: Page) => expect(page.getByText('Saved')).toBeVisible();\n" }));
+  // helpers that call helpers, including a cycle
+  assert.ok(asserts({ "tests/a.spec.ts": spec("await one(page);", "const one = async (p) => { await two(p); };\nconst two = async (p) => { await one(p); await three(p); };\nconst three = async (p) => { await expect(p).toHaveURL('/'); };") }));
+  // page objects: created in the test, from a fixture, inherited
+  assert.ok(asserts({ "tests/a.spec.ts": spec("const p = new LoginPage(page);\n  await p.submit();"), "pages/login.ts": page("LoginPage", yes) }));
+  assert.ok(asserts({ "tests/a.spec.ts": spec("await loginPage.submit();"), "pages/login.ts": page("LoginPage", yes), "pages/other.ts": page("OtherPage", no) }));
+  assert.ok(asserts({ "tests/a.spec.ts": spec("await loginPage.submit();"), "pages/login.ts": "export class LoginPage extends BasePage {}\n", "pages/base.ts": page("BasePage", yes) }));
+  // helpers outside the usual test folders, imported by path or by alias
+  assert.ok(asserts({ "tests/a.spec.ts": spec("await buy(page);", 'import { buy } from "../flows";'), "flows/index.ts": 'export * from "./shop";\n', "flows/shop.ts": "export async function buy(page) { await expect(page).toHaveURL('/'); }\n" }));
+  assert.ok(asserts({ "tests/a.spec.ts": spec("await buy(page);", 'import { buy } from "@flows/shop";'), "src/flows/shop.ts": "export async function buy(page) { await expect(page).toHaveURL('/'); }\n" }));
+  // an object of helpers
+  assert.ok(asserts({ "tests/a.spec.ts": spec("await cart.saved(page);", 'import { cart } from "../helpers/cart";'), "helpers/cart.ts": "export const cart = {\n  async saved(page) { await expect(page).toHaveURL('/'); },\n};\n" }));
+  // Cypress custom commands
+  assert.ok(asserts({ "cypress/e2e/a.cy.ts": 'it("saves the form", () => {\n  cy.get("form").saveAndConfirm();\n});\n', "cypress/support/commands.ts": 'Cypress.Commands.add("saveAndConfirm", { prevSubject: true }, (s) => {\n  cy.wrap(s).submit();\n  cy.get(".ok").should("be.visible");\n});\n' }));
+  // a helper from a package cannot be opened, so its name still counts
+  assert.ok(asserts({ "tests/a.spec.ts": spec("await verifySaved(page);", 'import { verifySaved } from "@acme/test-kit";') }));
+  // the assertion function is passed in, so the helper body alone cannot settle it
+  assert.ok(asserts({ "tests/a.spec.ts": spec("checkSaved(same, page.url());", "function checkSaved(same, url) { same(url, '/'); }") }));
+  // an assertion-named helper that throws on a mismatch is a check
+  assert.ok(asserts({ "tests/a.spec.ts": spec("await verifySaved(page);", "async function verifySaved(page) { if (!(await page.isVisible('.ok'))) throw new Error('not saved'); }") }));
+});
+
+test("audit still reports tests whose helpers check nothing", () => {
+  const cls = (name: string, body: string) => `export class ${name} {\n  async submit() {\n    ${body}\n  }\n  async click(l) {\n    await expect(l).toBeVisible();\n    await l.click();\n  }\n}\n`;
+  const yes = "await expect(this.page).toHaveURL('/');", no = "await this.page.click('#go');";
+  const bad = (files: Record<string, string>) => assert.equal(asserts(files), false, JSON.stringify(files));
+  bad({ "tests/a.spec.ts": spec("await verifySaved(page);", "async function verifySaved(page) { await page.waitForLoadState(); }") });
+  bad({ "tests/a.spec.ts": spec("await saveForm(page);", "async function saveForm(page) { await page.click('#save'); /* expect(page) */ }") });
+  bad({ "tests/a.spec.ts": spec("await loginPage.submit();"), "pages/login.ts": cls("LoginPage", no), "pages/other.ts": cls("OtherPage", yes) });
+  // Playwright's own click is not the page object's click
+  bad({ "tests/a.spec.ts": spec("await page.getByRole('button').click();\n  const b = page.locator('b');\n  await b.click();"), "pages/login.ts": cls("LoginPage", no) });
+  // unknown receiver and two candidates that disagree: do not guess in the test's favour
+  bad({ "tests/a.spec.ts": spec("await thing.submit();"), "pages/login.ts": cls("LoginPage", no), "pages/other.ts": cls("OtherPage", yes) });
+  // an object of the app under test is not the unrelated object in another file that has a method of the same name
+  bad({ "tests/a.spec.ts": spec("const app = build();\n  await app.ready();"), "tests/b.spec.ts": spec("await expect(page).toHaveURL('/');", "const hooks = {\n  ready () { expect(1).toBe(1); }\n};") });
+  // a runtime check inside the product's own code is not a test assertion
+  bad({ "tests/a.spec.ts": spec("createCart({ items: 1 });", 'import { createCart } from "../src/cart";'), "src/cart.ts": 'import assert from "node:assert";\nexport function createCart(o) { assert(o.items > 0); return o; }\n' });
+  // a helper that is only mentioned in text is not called
+  bad({ "tests/a.spec.ts": spec("await page.fill('#q', 'saved(page)');", "async function saved(page) { await expect(page).toHaveURL('/'); }") });
+});
+
+test("audit accepts a sleep inside a bounded polling loop", () => {
+  const ok = (code: string) => assert.deepEqual(waits(code), [], code);
+  ok("export async function until(page) {\n  for (let i = 0; i < 10; i++) {\n    if (await page.isVisible('.ok')) return;\n    await page.waitForTimeout(250);\n  }\n  throw new Error('timed out');\n}");
+  ok("export async function until(check) {\n  const deadline = Date.now() + 5000;\n  while (Date.now() < deadline) {\n    const s = await check();\n    if (s === 'done') { return s; }\n    await new Promise((r) => setTimeout(r, 200));\n  }\n}");
+  ok("async function until(page) {\n  let tries = 0;\n  while (!(await page.isVisible('.ok')) && tries < 10) {\n    tries++;\n    await page.waitForTimeout(250);\n  }\n}");
+  ok("async function until(get) {\n  let n = 0, state;\n  do {\n    await browser.pause(200);\n    state = await get();\n  } while (state !== 'done' && n++ < 20);\n}");
+  ok("async function until(check) {\n  const start = Date.now();\n  while (true) {\n    if (await check()) break;\n    if (Date.now() - start > 5000) throw new Error('timed out');\n    await sleep(100);\n  }\n}");
+  ok("async function until(page) {\n  let left = 5;\n  while (left--) {\n    try { await expect(page.locator('.ok')).toBeVisible(); return; } catch (e) { await page.waitForTimeout(100); }\n  }\n}");
+  ok("async function until(check) {\n  for (const delay of [100, 200, 400]) {\n    if (await check()) return;\n    await sleep(delay);\n  }\n}\nconst sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));");
+});
+
+test("audit still reports fixed sleeps in loops that do not poll or never stop", () => {
+  const bad = (code: string, n = 1) => { const f = waits(code); assert.equal(f.length, n, code); return f; };
+  bad("async function f(page) { await page.waitForTimeout(3000); }");
+  bad("async function f(page) {\n  for (let i = 0; i < 3; i++) {\n    await page.click('#next');\n    await page.waitForTimeout(1000);\n  }\n}");
+  bad("async function f(rows) {\n  for (const row of rows) {\n    if (row.done) break;\n    await row.click();\n    await sleep(500);\n  }\n}");
+  bad("async function f(page) {\n  while (true) {\n    if (Date.now() > end) break;\n    await page.click('#next');\n    await page.waitForTimeout(1000);\n  }\n}");
+  // the sleep before or after the loop is still fixed
+  bad("async function f(page) {\n  await page.waitForTimeout(2000);\n  for (let i = 0; i < 9; i++) { if (await page.isVisible('.ok')) break; await page.waitForTimeout(100); }\n}");
+  // tests generated in a loop
+  bad("for (let i = 0; i < 3; i++) {\n  if (skip(i)) break;\n  run('case', async ({ page }) => {\n    await page.waitForTimeout(1000);\n  });\n}");
+  assert.match(bad("async function f(page) {\n  while (!(await page.isVisible('.ok'))) {\n    await page.waitForTimeout(100);\n  }\n}")[0].note!, /no limit/);
+  assert.match(bad("async function f(page) {\n  while ((await page.locator('li').count()) < 5) {\n    await page.waitForTimeout(100);\n  }\n}")[0].note!, /no limit/);
+});
+
+test("audit reports calls to a sleep helper, not the helper's own definition", () => {
+  const helper = "export const pauseFor = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));\n";
+  assert.deepEqual(waits(helper), []);
+  const f = waits(helper, { "tests/b.spec.ts": spec("await pauseFor(DELAY);\n  await expect(page).toHaveURL('/');", 'import { pauseFor } from "../helpers/poll";') });
+  assert.deepEqual(f.map((x) => `${x.file}:${x.line}`), ["tests/b.spec.ts:3"]);
+});

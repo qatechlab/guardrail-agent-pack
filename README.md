@@ -86,7 +86,19 @@ From code: `await htmlToPdf(run.files.dashboard)`.
 Switch a rule off, or change its severity or threshold, in `guardrails/test-rules.yaml` (created by `gpack init`).
 From code: `import { auditTests } from "guardrail-agent-pack"`.
 
-The audit reads source code with pattern rules. It does not run your tests, so treat each finding as a place
+### How the audit keeps false positives low
+
+- **Assertions inside helpers count (TQ-ASSERT-001).** The audit opens the helpers a test calls, and the helpers they
+  call: functions, page object methods (also inherited or from a fixture such as `loginPage`), and Cypress custom
+  commands. The name does not matter. A `verifySaved()` that checks nothing is reported. A helper from an npm package
+  cannot be opened, so it counts only when its name starts with verify, assert, expect, check, validate, ensure or should.
+- **Sleeps inside bounded polling loops do not count (TQ-WAIT-001).** The loop has to re-check a state, stop early on it,
+  and have a limit on attempts or time. The report says how many were left out. A loop that sleeps without checking
+  anything is still reported, and so is a polling loop with no limit.
+- **Limits.** There is no type information. When a call could reach several helpers with the same name, it counts only if
+  all of them assert. Helpers built at run time are not followed.
+
+The audit reads source code. It does not run your tests, so treat each finding as a place
 to look. It covers JavaScript and TypeScript; Java and Python test projects are not scanned yet.
 
 ## AI guardrails: what a run looks like
